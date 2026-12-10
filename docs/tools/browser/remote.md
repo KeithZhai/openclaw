@@ -3,7 +3,7 @@ summary: "Local versus remote control, the node browser proxy, and hosted CDP pr
 title: "Remote and hosted browsers"
 read_when:
   - The browser runs on a different machine from the Gateway
-  - You are attaching to Browserless, Browserbase, or Notte
+  - You are attaching to Browserless, Browserbase, Browser Use, Notte, or TinyFish
   - You need the accepted CDP URL shapes
 ---
 
@@ -266,3 +266,59 @@ Notes:
 - See [pricing](https://www.notte.cc/#pricing) for current free-tier limits and paid plans.
 - See the [Notte docs](https://docs.notte.cc) for full API reference, SDK
   guides, and integration examples.
+
+### TinyFish
+
+[TinyFish](https://www.tinyfish.ai) runs remote Chromium sessions with a
+residential proxy and anti-bot protection. Unlike the providers above, a
+TinyFish session is created by an API call first; the response returns the
+`cdp_url` that OpenClaw attaches to.
+
+Create a session and point a browser profile at it:
+
+```bash
+CDP_URL=$(curl -s -X POST https://api.browser.tinyfish.ai \
+  -H "X-API-Key: ${TINYFISH_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"timeout_seconds": 3600}' | jq -r .cdp_url)
+
+openclaw config set browser.profiles.tinyfish "{\"cdpUrl\":\"$CDP_URL\"}" --strict-json --merge
+openclaw config set browser.defaultProfile tinyfish
+```
+
+The resulting config looks like this:
+
+```json5
+{
+  browser: {
+    enabled: true,
+    defaultProfile: "tinyfish",
+    profiles: {
+      tinyfish: {
+        cdpUrl: "wss://<session-host>.tinyfish.io/<session_id>",
+      },
+    },
+  },
+}
+```
+
+Notes:
+
+- [Sign up](https://agent.tinyfish.ai) and create an API key on the
+  [API keys page](https://agent.tinyfish.ai/api-keys). Set it as
+  `TINYFISH_API_KEY`.
+- Use the `cdp_url` exactly as returned, including its `/<session_id>` path.
+  The API key stays out of OpenClaw config, but anyone with the `cdp_url`
+  can control the session until it ends, so treat it like a token.
+- The session ends after `timeout_seconds` without CDP commands, up to your
+  plan's maximum. After it ends, create a new session and set `cdpUrl`
+  again. `openclaw browser stop` releases OpenClaw's control
+  session but leaves the TinyFish session running; end it with
+  `curl -X DELETE https://api.browser.tinyfish.ai/<session_id> -H "X-API-Key: ${TINYFISH_API_KEY}"`.
+- Optional request fields: `url` to open a page at startup, and
+  `proxy_config` (for example `{"country_code": "DE"}`, or
+  `{"enabled": false}` for direct egress).
+- Each session starts with fresh cookies and storage. Sign-ins are not
+  carried between sessions.
+- See the [TinyFish browser docs](https://docs.tinyfish.ai/tinybrowser/reference)
+  for the full API reference.
